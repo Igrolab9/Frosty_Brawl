@@ -1,18 +1,30 @@
 extends Node
 ## Дирижёр хода матча: тонкий RPC-слой + правила в MatchFlowComponent.
 ## Все @rpc живут ЗДЕСЬ (autoload переживает смену сцен).
-## Соединение и лобби НЕ трогает — реванш идёт поверх живого Net.
+## Реванш идёт поверх живого Net, но со строгой очерёдностью:
+##   1) сервер снимает игроков со спавнера (despawn-пакеты уходят ПЕРВЫМИ);
+##   2) только потом рассылается restart RPC (тот же надёжный канал 0);
+##   3) новые игроки спавнятся лишь после того, как КАЖДЫЙ пир загрузил арену.
+## Это убирает гонку change_scene_to_* ↔ spawn/despawn (godotengine/godot#68407).
 
 signal match_finished(winner_key: StringName)
+signal restart_preparing            # сервер: сейчас снимем игроков со спавнера
+signal arenas_ready                 # сервер: все пиры загрузили арену — можно спавнить
 
 const GAME_SCENE := "res://Scenes/Levels/chill_zone.tscn"
 const MODE_MENU_SCENE := "res://Scenes/Levels/game_mode_menu.tscn"
+const ARENA_WAIT_TIMEOUT := 5.0     # страховка, если клиент не подтвердил арену
 
 enum State { IDLE, PLAYING, FINISHED }
 
 var _rules := MatchFlowComponent.new()
 var _state: State = State.IDLE
 var _winner: StringName = &""
+
+# ─── Готовность арен (ведёт только сервер) ───
+var _arena_ready: Dictionary = {}   # peer_id -> true
+var _arena_gate_open: bool = false
+var _arena_gate_gen: int = 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS # RPC обязаны работать на паузе!
@@ -40,13 +52,21 @@ func request_restart() -> void:
 	# Реванш запускает только хост и только после конца боя.
 	if not _is_server() or _state != State.FINISHED:
 		return
-	# Статистику сбросит chill_zone._ready() через BattleStats.reset_match().
+	# Сбрасываем гейт готовности под новую арену.
+	_arena_ready.clear()
+	_arena_gate_open = false
+	# 1) Сервер снимает игроков со спавнера СЕЙЧАС → despawn-пакеты (канал 0)
+	#    уходят РАНЬШЕ restart RPC и обрабатываются клиентом на живой старой сцене.
+	restart_preparing.emit()
+	# 2) Рассылаем перезагрузку (тот же надёжный канал 0 → порядок гарантирован).
 	if _has_network():
 		_rpc_restart.rpc()
 	_restart_local()
 
 func leave_to_menu() -> void:
 	_state = State.IDLE
+	_arena_ready.clear()
+	_arena_gate_open = false
 	get_tree().paused = false
 	Net.leave() # соединение рвём ТОЛЬКО здесь
 	get_tree().change_scene_to_file(MODE_MENU_SCENE)
@@ -56,6 +76,22 @@ func is_finished() -> bool:
 
 func is_host() -> bool:
 	return _is_server()
+
+# ─── Готовность арены (вызывает chill_zone._ready у КАЖДОГО пира) ───
+
+func notify_arena_ready() -> void:
+	if _is_server():
+		_arena_gate_gen += 1
+		_arena_ready[multiplayer.get_unique_id()] = true
+		_check_arena_gate()
+		if not _arena_gate_open:
+			_arm_gate_timeout(_arena_gate_gen)
+	else:
+		if _has_network():
+			_rpc_arena_ready.rpc_id(1)
+
+func arenas_all_ready() -> bool:
+	return _arena_gate_open
 
 # ─── RPC (тонкие, вся логика в компоненте/дирижёре) ───
 
@@ -71,6 +107,13 @@ func _rpc_finished(winner_key: String) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _rpc_restart() -> void:
 	_restart_local()
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_arena_ready() -> void:
+	if not _is_server():
+		return
+	_arena_ready[multiplayer.get_remote_sender_id()] = true
+	_check_arena_gate()
 
 # ─── внутреннее ───
 
@@ -90,24 +133,51 @@ func _finish_local(winner_key: StringName) -> void:
 func _restart_local() -> void:
 	if _state != State.FINISHED:
 		return
-	_state = State.IDLE # PLAYING вернётся из chill_zone._ready → begin_match()
+	_state = State.IDLE # PLAYING вернётся из chill_zone через begin_match()
 	_winner = &""
 	get_tree().paused = false
 	if get_tree().change_scene_to_file(GAME_SCENE) != OK:
 		push_error("Match: не удалось перезагрузить арену")
+
+func _check_arena_gate() -> void:
+	if _arena_gate_open:
+		return
+	for pid in multiplayer.get_peers():
+		if not _arena_ready.has(pid):
+			return
+	_open_arena_gate()
+
+func _open_arena_gate() -> void:
+	if _arena_gate_open:
+		return
+	_arena_gate_open = true
+	arenas_ready.emit()
+
+func _arm_gate_timeout(gen: int) -> void:
+	get_tree().create_timer(ARENA_WAIT_TIMEOUT).timeout.connect(_on_gate_timeout.bind(gen))
+
+func _on_gate_timeout(gen: int) -> void:
+	if gen == _arena_gate_gen and not _arena_gate_open:
+		push_warning("Match: не все пиры подтвердили арену — спавню по таймауту")
+		_open_arena_gate()
 
 func _on_server_closed() -> void:
 	# Хост вышел во время боя/итогов — клиентов уводим в меню режимов.
 	if _state == State.IDLE:
 		return # в меню это обрабатывают сами меню-сцены
 	_state = State.IDLE
+	_arena_ready.clear()
+	_arena_gate_open = false
 	get_tree().paused = false
 	get_tree().change_scene_to_file(MODE_MENU_SCENE)
 
 func _on_peer_disconnected(peer_id: int) -> void:
+	if not _is_server():
+		return
+	_arena_ready.erase(peer_id)
+	_check_arena_gate() # если ждали ушедшего — гейт откроется без него
 	# Игрок ливнул из боя — считаем его выбывшим, иначе бой не завершится.
-	# Онлайн имя узла игрока == str(peer_id) — см. chill_zone._spawn_network_player.
-	if _is_server() and _state == State.PLAYING:
+	if _state == State.PLAYING:
 		_rules.mark_dead(StringName(str(peer_id)))
 
 func _is_server() -> bool:
