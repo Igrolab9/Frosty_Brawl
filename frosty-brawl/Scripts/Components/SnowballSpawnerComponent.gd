@@ -1,8 +1,11 @@
-# Scripts/Components/SnowballSpawnerComponent.gd
 class_name SnowballSpawnerComponent
 extends RefCounted
 ## SRP: только создаёт и запускает снежок.
 ## Попадание/урон/звук/очистка — ответственность snow_ball.gd.
+## 🆕 Сеть: компонент НЕ знает про RPC (RefCounted не может иметь @rpc).
+## Он сигналит дирижёру (Player), а тот рассылает spawn_remote() остальным пирам.
+
+signal spawn_replicated(origin: Vector3, direction: Vector3)
 
 const SNOWBALL_SCENE := preload("res://Scenes/Characters/snow_ball.tscn")
 
@@ -24,6 +27,7 @@ func _init(owner: CharacterBody3D, camera: Camera3D, throw_socket: Node3D) -> vo
 
 	assert(_throw_socket != null, "SnowballSpawnerComponent: throw_socket равен null! Проверь путь в Player.gd")
 
+## Вызывается ТОЛЬКО у владельца (бросившего): кулдаун, замах, создание, статистика, рассылка.
 func spawn() -> void:
 	if not _owner.is_multiplayer_authority():
 		return
@@ -39,16 +43,39 @@ func spawn() -> void:
 	if not is_instance_valid(_owner) or not is_instance_valid(_throw_socket):
 		return
 
-	var snowball: RigidBody3D = SNOWBALL_SCENE.instantiate()
+	# 🆕 Направление и точку считаем ЗДЕСЬ, у бросившего:
+	# на чужих машинах камера неактивна и её basis устаревший.
+	var direction := -_camera.global_basis.z
+	var throw_direction := (direction + Vector3.UP * 0.5).normalized()
+	var origin := _throw_socket.global_position + throw_direction * hand_forward_offset
 
-	# Кто бросил (для статистики). Через set(), т.к. переменная объявлена
+	_create_snowball(origin, throw_direction)
+	BattleStats.report_throw(_owner.name)  # +1 бросок — только у бросившего, без задвоения
+
+	# 🆕 Дирижёр (Player) поймает сигнал и разошлёт RPC остальным пирам.
+	spawn_replicated.emit(origin, throw_direction)
+
+## 🆕 Вызывается на ОСТАЛЬНЫХ пирах по RPC от Player.
+## Создаёт визуальную копию: без кулдауна, без статистики.
+## Урон она не нанесёт — в snow_ball.gd стоит гейт is_multiplayer_authority().
+func spawn_remote(origin: Vector3, direction: Vector3) -> void:
+	_create_snowball(origin, direction)
+
+## 🆕 Общая фабрика: одинаковый снежок на всех пирах.
+func _create_snowball(origin: Vector3, direction: Vector3) -> void:
+	var snowball: RigidBody3D = SNOWBALL_SCENE.instantiate()
+	
+	# 🆕 Снежки живут на отдельном слое «снаряды» (слой 4).
+# Игроки видят его для регистрации попаданий, но НЕ считают платформой.
+	snowball.collision_layer = 1 << 3        # только слой 4
+	snowball.collision_mask = 1              # видим мир и игроков (слой 1)
+	# Кто бросил (для статистики и homing). Через set(), т.к. переменная объявлена
 	# в скрипте снежка, а тип тут RigidBody3D.
 	snowball.set(&"thrower_key", _owner.name)
 
-	# 🆕 КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ: владелец снежка = бросивший пир.
-	# Узел, добавленный вручную, получает authority по умолчанию = 1 (сервер).
-	# Без этой строки на клиенте is_multiplayer_authority() == false,
-	# и snow_ball.gd пропускает урон и +1 попадание.
+	# Владелец снежка = бросивший пир НА ВСЕХ машинах.
+	# ВНИМАНИЕ: это НЕ создаёт узел на других пирах — только помечает хозяина.
+	# Создание на чужих машинах обеспечивает spawn_remote() по RPC.
 	snowball.set_multiplayer_authority(_owner.get_multiplayer_authority())
 
 	# Чтобы снежки не сбивали друг друга (проверка группы есть в snow_ball.gd).
@@ -61,11 +88,7 @@ func spawn() -> void:
 	snowball.linear_damp = 0.4
 
 	_owner.get_tree().root.add_child(snowball)
-	BattleStats.report_throw(_owner.name)  # +1 бросок (после кулдауна и проверок)
 
-	var direction := -_camera.global_basis.z
-	var throw_direction := (direction + Vector3.UP * 0.5).normalized()
-
-	snowball.global_position = _throw_socket.global_position + throw_direction * hand_forward_offset
+	snowball.global_position = origin
 	snowball.add_collision_exception_with(_owner)
-	snowball.apply_central_impulse(throw_direction * throw_force)
+	snowball.apply_central_impulse(direction * throw_force)
