@@ -69,7 +69,7 @@ func leave_to_menu() -> void:
 	_arena_gate_open = false
 	get_tree().paused = false
 	Net.leave() # соединение рвём ТОЛЬКО здесь
-	get_tree().change_scene_to_file(MODE_MENU_SCENE)
+	_change_scene(MODE_MENU_SCENE)
 
 func is_finished() -> bool:
 	return _state == State.FINISHED
@@ -136,8 +136,7 @@ func _restart_local() -> void:
 	_state = State.IDLE # PLAYING вернётся из chill_zone через begin_match()
 	_winner = &""
 	get_tree().paused = false
-	if get_tree().change_scene_to_file(GAME_SCENE) != OK:
-		push_error("Match: не удалось перезагрузить арену")
+	_change_scene(GAME_SCENE)
 
 func _check_arena_gate() -> void:
 	if _arena_gate_open:
@@ -169,7 +168,7 @@ func _on_server_closed() -> void:
 	_arena_ready.clear()
 	_arena_gate_open = false
 	get_tree().paused = false
-	get_tree().change_scene_to_file(MODE_MENU_SCENE)
+	_change_scene(MODE_MENU_SCENE)
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	if not _is_server():
@@ -186,3 +185,11 @@ func _is_server() -> bool:
 func _has_network() -> bool:
 	var peer := multiplayer.multiplayer_peer
 	return peer != null and not (peer is OfflineMultiplayerPeer)
+
+# ─── Безопасная смена сцены (работает и в экспорте) ───
+func _change_scene(scene_path: String) -> void:
+	# ResourceLoader.exists понимает ремап .tscn → .scn/.remap в экспорте.
+	if not ResourceLoader.exists(scene_path):
+		push_error("Match: ресурс сцены не найден — %s" % scene_path)
+		return
+	get_tree().call_deferred("change_scene_to_file", scene_path)

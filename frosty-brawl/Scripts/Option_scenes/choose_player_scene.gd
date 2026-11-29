@@ -66,11 +66,10 @@ func _on_match_started(_roster: Dictionary) -> void:
 	_go_to_game()
 
 func _on_server_closed() -> void:
-	get_tree().change_scene_to_file(mode_menu_path)
+	_change_scene(mode_menu_path)
 
 func _go_to_game() -> void:
-	if get_tree().change_scene_to_file(game_scene_path) != OK:
-		push_error("Не удалось загрузить сцену: %s" % game_scene_path)
+	_change_scene(game_scene_path)
 
 func _refresh_ui() -> void: # офлайн — без изменений
 	_start_button.disabled = _selected_id == &""
@@ -96,3 +95,12 @@ func _refresh_online_ui() -> void:
 			else (Color(0.3, 0.3, 0.3) if taken.has(id) else Color(0.55, 0.55, 0.55))
 	_start_button.disabled = not Net.lobby.can_start()
 	_lobby_view.render(players, me)
+
+# ─── Безопасная смена сцены (работает и в экспорте) ───
+func _change_scene(scene_path: String) -> void:
+	# ResourceLoader.exists корректно понимает, что в экспорте .tscn превращается в .scn
+	if not ResourceLoader.exists(scene_path):
+		push_error("ChoosePlayer: ресурс сцены не найден — %s" % scene_path)
+		return
+	# Безопасная смена сцены через call_deferred
+	get_tree().call_deferred("change_scene_to_file", scene_path)

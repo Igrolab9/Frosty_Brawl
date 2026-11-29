@@ -34,7 +34,7 @@ func _on_join_pressed() -> void:
 		_on_failed()
 
 func _on_connected() -> void:
-	get_tree().change_scene_to_file(choose_player_path)
+	_change_scene(choose_player_path)
 
 func _on_failed() -> void:
 	_status.text = "Не удалось подключиться"
@@ -43,4 +43,13 @@ func _on_failed() -> void:
 
 func _on_back_pressed() -> void:
 	Net.leave()
-	get_tree().change_scene_to_file(mode_menu_path)
+	_change_scene(mode_menu_path)
+
+# ─── Безопасная смена сцены (работает и в экспорте) ───
+func _change_scene(scene_path: String) -> void:
+	# ResourceLoader.exists корректно понимает, что в экспорте .tscn превращается в .scn
+	if not ResourceLoader.exists(scene_path):
+		push_error("MultiplayerMenu: ресурс сцены не найден — %s" % scene_path)
+		return
+	# Безопасная смена сцены через call_deferred
+	get_tree().call_deferred("change_scene_to_file", scene_path)
