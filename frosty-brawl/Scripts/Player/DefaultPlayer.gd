@@ -230,6 +230,15 @@ func take_damage(amount: float) -> void:
 	if _is_dead:
 		return
 	_player_health.take_damage(amount)
+	
+# ─── ЛЕЧЕНИЕ (по аналогии с take_damage) ───
+@rpc("any_peer", "call_local", "reliable")
+func heal(amount: float) -> void:
+	if not is_multiplayer_authority():
+		return
+	if _is_dead:
+		return
+	_player_health.heal(amount)
 
 func _on_health_changed(current: float, max_health: float) -> void:
 	if _last_health >= 0.0 and current < _last_health:

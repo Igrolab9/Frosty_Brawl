@@ -1,0 +1,16 @@
+[gd_scene format=3 uid="uid://xaxoq32xwv45"]
+
+[ext_resource type="PackedScene" uid="uid://dlnanfac3yfh5" path="res://Models/Obstacles/first_aid_boxkit_-_low_poly.glb" id="1_1lnaq"]
+[ext_resource type="Script" uid="uid://cuyinv7rcesom" path="res://Scripts/Obstacles/firstaid_kit.gd" id="1_ed4w4"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_xrivr"]
+size = Vector3(1.0117798, 2.9135742, 3.75354)
+
+[node name="Firstaid_kit" type="Area3D" unique_id=462766625]
+script = ExtResource("1_ed4w4")
+
+[node name="Sketchfab_Scene" parent="." unique_id=1629810910 instance=ExtResource("1_1lnaq")]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1295876687]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0058898926, 0.026123047, 0.008605957)
+shape = SubResource("BoxShape3D_xrivr")

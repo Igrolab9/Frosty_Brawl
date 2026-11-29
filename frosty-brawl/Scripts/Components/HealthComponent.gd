@@ -24,6 +24,18 @@ func take_damage(amount: float) -> void:
 
 	if _current_health == 0.0:
 		died.emit()
+		
+func heal(amount: float) -> void:
+	# Мёртвых не лечим (возрождение — отдельная механика)
+	if _current_health <= 0.0:
+		return
+	
+	var old_health := _current_health
+	# "Либо 3, либо до максимума" — вся логика клампа живёт здесь (SRP)
+	_current_health = minf(_max_health, _current_health + amount)
+	
+	if _current_health > old_health:
+		health_changed.emit(_current_health, _max_health)
 
 func reset(new_max_health: float = -1.0) -> void:
 	# Исправлено: обновляем макс. здоровье, только если передано корректное положительное значение
