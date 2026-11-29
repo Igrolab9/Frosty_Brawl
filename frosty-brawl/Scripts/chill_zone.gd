@@ -1,7 +1,7 @@
 extends Node3D
 ## Дирижёр: офлайн — локальный + боты; онлайн — по одному персонажу на пира.
-## Табло создаётся и привязывается ОДИН раз в _ready, до любого спавна —
-## поэтому оно больше не может остаться без данных.
+## Табло создаётся и привязывается ОДИН раз в _ready, до любого спавна.
+## 🆕 Плюс дирижирует снегопадом: сервер ведёт расписание, клиенты получают RPC.
 
 var _catalog := CharacterCatalog.new()
 var _spawner := CharacterSpawner.new(_catalog)
@@ -15,6 +15,18 @@ var _bots: Array[Node3D] = []
 var _scoreboard: Scoreboard
 var _net_spawner: MultiplayerSpawner
 
+# 🆕 Снегопад
+var _snowfall: SnowfallComponent
+var _drive_snow_timing: bool = false
+
+@export_group("Snowfall")
+@export var snow_enabled: bool = true
+@export var snow_pause_range: Vector2 = Vector2(5, 10)     # пауза между снегопадами, с
+@export var snow_duration_range: Vector2 = Vector2(10, 15) # длительность снегопада, с
+@export var snow_height: float = 18.0                      # высота появления снежинок
+@export var snow_amount: int = 3500                        # плотность снега
+@export var snow_area_margin: float = 8.0                  # запас зоны за точками спавна
+
 func _ready() -> void:
 	_points = _collector.collect(self)
 	if _points.is_empty():
@@ -22,8 +34,6 @@ func _ready() -> void:
 		return
 	BattleStats.reset_match()
 
-	# Табло существует и привязано к компоненту статистики ВСЕГДА,
-	# даже если бойцы ещё не приехали по сети.
 	_scoreboard = Scoreboard.new()
 	add_child(_scoreboard)
 	_scoreboard.bind(BattleStats.get_stats(), &"")
@@ -32,6 +42,8 @@ func _ready() -> void:
 		_setup_online()
 	else:
 		_setup_offline()
+
+	_setup_snowfall()  # 🆕 после спавна — зона уже известна
 
 # ─── ОФЛАЙН: локальный + боты ───
 func _setup_offline() -> void:
@@ -66,7 +78,6 @@ func _setup_online() -> void:
 	_net_spawner.spawn_path = ^".."
 	_net_spawner.spawn_function = _spawn_network_player
 	add_child(_net_spawner)
-	# ВНИМАНИЕ: spawned стреляет ТОЛЬКО у клиентов (remote peers), не у сервера.
 	_net_spawner.spawned.connect(_on_network_player_spawned)
 
 	if multiplayer.is_server():
@@ -78,11 +89,9 @@ func _setup_online() -> void:
 				"character_id": String(p.character_id),
 				"point": i,
 			})
-			# На сервере сигнал spawned не сработает — регистрируем/оформляем сами.
 			if node:
 				_on_network_player_spawned(node)
 			i += 1
-	# Клиенты никого не спавнят — спавнер привозит персонажей с сервера.
 
 func _spawn_network_player(data: Dictionary) -> Node:
 	var player := _catalog.get_scene(StringName(data.character_id)).instantiate() as Node3D
@@ -109,3 +118,32 @@ func _register_stats(player: Node3D, id: StringName) -> void:
 	if player == null:
 		return
 	BattleStats.register_player(player.name, id, _catalog.get_display_name(id))
+
+# ─── 🆕 СНЕГОПАД ───
+
+func _setup_snowfall() -> void:
+	if not snow_enabled:
+		return
+	_snowfall = SnowfallComponent.new(self, _points, {
+		"pause_min": snow_pause_range.x, "pause_max": snow_pause_range.y,
+		"snow_min": snow_duration_range.x, "snow_max": snow_duration_range.y,
+		"height": snow_height, "amount": snow_amount, "margin": snow_area_margin,
+	})
+	_snowfall.phase_changed.connect(_on_snow_phase_changed)
+	# Расписание ведёт сервер (или офлайн). Клиенты ждут RPC.
+	_drive_snow_timing = not GameState.is_multiplayer() or multiplayer.is_server()
+
+func _on_snow_phase_changed(snowing: bool) -> void:
+	if GameState.is_multiplayer() and multiplayer.is_server():
+		_rpc_snow.rpc(snowing)        # call_local → применится и на сервере тоже
+	else:
+		_snowfall.set_snowing(snowing)  # офлайн — просто локально
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_snow(snowing: bool) -> void:
+	if _snowfall:
+		_snowfall.set_snowing(snowing)
+
+func _process(delta: float) -> void:
+	if _snowfall and _drive_snow_timing:
+		_snowfall.update(delta)
