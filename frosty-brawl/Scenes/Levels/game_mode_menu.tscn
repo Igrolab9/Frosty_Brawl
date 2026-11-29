@@ -2,6 +2,7 @@
 
 [ext_resource type="Texture2D" uid="uid://nj4f1q2fj1t6" path="res://Pictures/Game_mode_menu.png" id="1_8wxmq"]
 [ext_resource type="Script" uid="uid://bktwvutomjydy" path="res://Scripts/Option_scenes/game_mode_menu.gd" id="1_evjqv"]
+[ext_resource type="AudioStream" uid="uid://bvc0jociibsys" path="res://Sounds/Music/Snowball Showdown (Electro-Swing Edition).mp3" id="3_2d80b"]
 
 [node name="Game_mode_menu" type="CanvasLayer" unique_id=1434040960]
 script = ExtResource("1_evjqv")
@@ -35,3 +36,9 @@ offset_bottom = 227.0
 scale = Vector2(2.2800012, 2.7600012)
 theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.65882355)
 text = "Выберите режим игры"
+
+[node name="AudioStreamPlayer" type="AudioStreamPlayer" parent="." unique_id=1040755023]
+stream = ExtResource("3_2d80b")
+volume_db = -20.0
+autoplay = true
+parameters/looping = true

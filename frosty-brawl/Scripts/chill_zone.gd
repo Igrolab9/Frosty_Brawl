@@ -25,7 +25,10 @@ var _drive_snow_timing: bool = false
 @export var snow_duration_range: Vector2 = Vector2(10, 15) # длительность снегопада, с
 @export var snow_height: float = 18.0                      # высота появления снежинок
 @export var snow_amount: int = 3500                        # плотность снега
-@export var snow_area_margin: float = 8.0                  # запас зоны за точками спавна
+@export var snow_area_margin: float = 8.0
+
+var _victory: VictoryScreen
+var _fighter_keys: Array[StringName] = []
 
 func _ready() -> void:
 	_points = _collector.collect(self)
@@ -42,6 +45,9 @@ func _ready() -> void:
 		_setup_online()
 	else:
 		_setup_offline()
+		
+	Match.match_finished.connect(_on_match_finished)
+	Match.begin_match(_fighter_keys)
 
 	_setup_snowfall()  # 🆕 после спавна — зона уже известна
 
@@ -118,7 +124,22 @@ func _register_stats(player: Node3D, id: StringName) -> void:
 	if player == null:
 		return
 	BattleStats.register_player(player.name, id, _catalog.get_display_name(id))
+	_fighter_keys.append(StringName(player.name))
+	player.died.connect(_on_fighter_died.bind(StringName(player.name)))
 
+func _on_fighter_died(key: StringName) -> void:
+	Match.report_death(key)
+
+func _on_match_finished(winner_key: StringName) -> void:
+	if _victory != null:
+		return
+	var local_key: StringName = StringName(_local_player.name) if _local_player else &""
+	_victory = VictoryScreen.new()
+	add_child(_victory)
+	_victory.show_results(BattleStats.get_stats(), winner_key, local_key, Match.is_host())
+	_victory.restart_requested.connect(Match.request_restart)
+	_victory.menu_requested.connect(Match.leave_to_menu)
+	
 # ─── 🆕 СНЕГОПАД ───
 
 func _setup_snowfall() -> void:

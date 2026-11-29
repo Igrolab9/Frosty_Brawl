@@ -56,6 +56,8 @@ var _sent_dead: bool = false
 @onready var health_label: Label = $CanvasLayer/Health_label
 @onready var start_dialog: AudioStreamPlayer3D = $Audio/Start_dialog
 
+signal died
+
 func _ready() -> void:
 	var animator := _find_animator(self)
 	assert(animator != null, "Player: внутри модели нет CharacterAnimator!")
@@ -269,6 +271,9 @@ func _on_died() -> void:
 		_overhead_health.set_visible(false)
 
 	$CollisionShape3D.set_deferred("disabled", true)
+	
+	if is_multiplayer_authority():
+		died.emit()
 
 # ─── ВСПОМОГАТЕЛЬНЫЕ ───
 

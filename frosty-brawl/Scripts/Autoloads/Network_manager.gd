@@ -13,6 +13,7 @@ var lobby: LobbyComponent
 var _local_name: String = "Игрок"
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	connection = ConnectionComponent.new(multiplayer)
 	lobby = LobbyComponent.new(CharacterCatalog.new())
 	lobby.lobby_changed.connect(func() -> void: lobby_changed.emit())

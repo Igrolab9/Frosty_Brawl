@@ -9,6 +9,7 @@ var _stats := BattleStatsComponent.new()
 var _applying_snapshot := false
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_stats.stats_changed.connect(_on_stats_changed)
 	multiplayer.peer_connected.connect(_on_peer_connected)
 
