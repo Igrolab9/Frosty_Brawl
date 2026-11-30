@@ -274,6 +274,9 @@ func _on_died() -> void:
 	
 	if is_multiplayer_authority():
 		died.emit()
+	
+	if _movement:
+		_movement.set_on_ice(false)
 
 # ─── ВСПОМОГАТЕЛЬНЫЕ ───
 
@@ -304,3 +307,11 @@ func _resolve_throw_socket() -> Node3D:
 
 func is_dead() -> bool:
 	return _is_dead
+
+func set_on_ice(value: bool) -> void:
+	if not is_multiplayer_authority():
+		return  # физику считает только владелец, на чужих пирах флаг не нужен
+	if _movement:
+		_movement.set_on_ice(value)
+	if _bot_movement and _bot_movement.has_method("set_on_ice"):
+		_bot_movement.set_on_ice(value)

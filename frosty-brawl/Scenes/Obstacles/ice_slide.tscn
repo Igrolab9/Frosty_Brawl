@@ -1,0 +1,54 @@
+[gd_scene format=3 uid="uid://yj6bwkvteh8c"]
+
+[ext_resource type="ArrayMesh" uid="uid://bmjv5iy05chga" path="res://Models/Platforms/OBJ format/block-snow-large-tall.obj" id="1_nxbc5"]
+[ext_resource type="Script" uid="uid://ivgwsdjbra0w" path="res://Scripts/Obstacles/ice_slide.gd" id="1_w6ov2"]
+[ext_resource type="ArrayMesh" uid="uid://cjo8qyl3uxoho" path="res://Models/Platforms/OBJ format/block-snow-large.obj" id="2_w6ov2"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_xrivr"]
+size = Vector3(1.996521, 1.9854736, 2.0350342)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_b1lj4"]
+size = Vector3(2.0012207, 1.003418, 2.0625)
+
+[sub_resource type="BoxMesh" id="BoxMesh_xrivr"]
+size = Vector3(5.562439, 0.18737793, 1.8106079)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_nxbc5"]
+albedo_color = Color(0.78431374, 1, 1, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_njqwk"]
+size = Vector3(5.583359, 0.17901611, 1)
+
+[node name="Ice_slide" type="Node3D" unique_id=637193574]
+script = ExtResource("1_w6ov2")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="." unique_id=431605528]
+
+[node name="BlockSnowLargeTall" type="MeshInstance3D" parent="StaticBody3D" unique_id=633236663]
+mesh = ExtResource("1_nxbc5")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D" unique_id=1343627913]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.006500244, 0.97662354, 0.006286621)
+shape = SubResource("BoxShape3D_xrivr")
+
+[node name="StaticBody3D2" type="StaticBody3D" parent="." unique_id=340082008]
+
+[node name="BlockSnowLarge" type="MeshInstance3D" parent="StaticBody3D2" unique_id=996024567]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0, 0)
+mesh = ExtResource("2_w6ov2")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D2" unique_id=1776174158]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.0001395, 0.4958496, -0.0029296875)
+shape = SubResource("BoxShape3D_b1lj4")
+
+[node name="Area3D" type="Area3D" parent="." unique_id=984288705]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.3587263, 0, 0)
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Area3D" unique_id=578451219]
+transform = Transform3D(0.9422582, -0.33488736, 0, 0.33488736, 0.9422582, 0, 0, 0, 1, -1.2065296, 0.97576, -0.02822876)
+mesh = SubResource("BoxMesh_xrivr")
+surface_material_override/0 = SubResource("StandardMaterial3D_nxbc5")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Area3D" unique_id=1061854630]
+transform = Transform3D(0.94205743, -0.33545157, 0, 0.33545157, 0.94205743, 0, 0, 0, 1, -1.208112, 0.9698703, 0)
+shape = SubResource("BoxShape3D_njqwk")
