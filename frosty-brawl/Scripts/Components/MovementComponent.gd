@@ -1,15 +1,21 @@
 class_name MovementComponent
 extends RefCounted
 
-const ICE_ACCEL := 6.0      # м/с² — как быстро можно подруливать на льду (дрифт)
+const ICE_ACCEL := 6.0      # м/с² — подруливание на льду (дрифт)
 const ICE_FRICTION := 0.0   # нулевое трение
-const ICE_SNAP := 0.1       # маленький snap против дребезга is_on_floor()
+const ICE_SNAP := 0.1
+const AIM_EPS_SQ := 0.001   # не дёргаемся, когда курсор прямо на персонаже
 
 var is_jump: bool = false
 var is_moving: bool = false
 
 var look_at_cursor: bool = true
-var rotation_speed: float = 1.0
+
+## «Чувствительность» прицела — масштаб отклонения курсора от центра экрана.
+## 1.0 = точный прицел 1:1 (персонаж смотрит ровно под курсор).
+## 0.5 = в 2 раза спокойнее: курсор у края экрана, а взгляд — на полпути.
+## Это НЕ сглаживание: поворот по-прежнему мгновенный.
+var aim_sensitivity: float = 0.01
 
 var _body: CharacterBody3D
 var _camera: Camera3D
@@ -36,6 +42,11 @@ func update(delta: float, speed: float, jump_velocity: float) -> void:
 	if Input.is_action_just_pressed("ui_accept") and _body.is_on_floor():
 		_body.velocity.y = jump_velocity
 
+	# Прицел — ДО расчёта движения: WASD считается от уже нового разворота,
+	# как в CS (W — туда, куда смотрим)
+	if look_at_cursor and _camera != null:
+		_aim_at_cursor()
+
 	# Направление движения
 	var input_dir := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	var direction := (_body.transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
@@ -58,26 +69,34 @@ func update(delta: float, speed: float, jump_velocity: float) -> void:
 	_body.velocity.x = horizontal.x
 	_body.velocity.z = horizontal.y
 
-	# Поворот за курсором мыши
-	if look_at_cursor and _camera != null:
-		_rotate_toward_cursor(delta)
-
 	_body.move_and_slide()
 
 	is_jump = not _body.is_on_floor()
-	# На льду считаем "движется", даже если едет по инерции без ввода —
-	# иначе анимация/шаги будут стоять, пока персонаж катится
+	# На льду считаем "движется", даже если едет по инерции без ввода
 	is_moving = direction != Vector3.ZERO or (on_ice and horizontal.length() > 0.5)
 
-func _rotate_toward_cursor(delta: float) -> void:
-	var mouse_pos := _body.get_viewport().get_mouse_position()
-	var distance := _camera.global_position.distance_to(_body.global_position)
-	var target_world_pos := _camera.project_position(mouse_pos, distance)
+## Мгновенный разворот на курсор: луч из камеры через курсор пересекаем
+## с горизонтальной плоскостью на высоте персонажа — точная точка прицела
+## при любом наклоне камеры. Никакого lerp — поворот в том же кадре.
+func _aim_at_cursor() -> void:
+	var viewport := _body.get_viewport()
+	var mouse_pos := viewport.get_mouse_position()
 
-	var to_target := target_world_pos - _body.global_position
+	# Усиление прицела: жмём отклонение курсора от центра экрана.
+	# 1.0 — курсор = прицел; < 1.0 — спокойнее; > 1.0 — резче.
+	if not is_equal_approx(aim_sensitivity, 1.0):
+		var center := viewport.get_visible_rect().size * 0.5
+		mouse_pos = center + (mouse_pos - center) * aim_sensitivity
+
+	var ray_from := _camera.project_ray_origin(mouse_pos)
+	var ray_dir := _camera.project_ray_normal(mouse_pos)
+	var aim_plane := Plane(Vector3.UP, _body.global_position.y)
+
+	var hit = aim_plane.intersects_ray(ray_from, ray_dir)
+	if hit == null:
+		return  # курсор выше горизонта — держим текущий разворот
+
+	var to_target: Vector3 = hit - _body.global_position
 	to_target.y = 0.0
-
-	if to_target.length_squared() > 0.001:
-		var target_angle := atan2(to_target.x, to_target.z)
-		var current_angle := _body.rotation.y
-		_body.rotation.y = lerp_angle(current_angle, target_angle, rotation_speed * delta)
+	if to_target.length_squared() > AIM_EPS_SQ:
+		_body.rotation.y = atan2(to_target.x, to_target.z)
