@@ -15,7 +15,7 @@ var look_at_cursor: bool = true
 ## 1.0 = точный прицел 1:1 (персонаж смотрит ровно под курсор).
 ## 0.5 = в 2 раза спокойнее: курсор у края экрана, а взгляд — на полпути.
 ## Это НЕ сглаживание: поворот по-прежнему мгновенный.
-var aim_sensitivity: float = 0.01
+var aim_sensitivity: float = 0.02
 
 var _body: CharacterBody3D
 var _camera: Camera3D
