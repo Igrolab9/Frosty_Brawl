@@ -49,3 +49,5 @@ func load_snapshot(data: Dictionary) -> void:
 		entry.load_dict(data[key])
 		_entries[StringName(key)] = entry
 	stats_changed.emit()
+ 
+# Приветик!
