@@ -24,9 +24,9 @@ extends CharacterBody3D
 # 🆕 Шкала здоровья над головой (видят все пиры)
 @export_group("Overhead Health")
 @export var overhead_bar_enabled: bool = true
-@export var overhead_bar_height: float = 3.0          # подбери под рост модели
-@export var overhead_bar_show_own: bool = false       # своя шкала (есть HUD) — обычно не нужна
-@export var overhead_bar_through_walls: bool = false  # true = видно сквозь стены
+@export var overhead_bar_height: float = 3.0
+@export var overhead_bar_show_own: bool = false
+@export var overhead_bar_through_walls: bool = false
 
 var _movement: MovementComponent
 var _bot_movement: BotMovementComponent
@@ -34,7 +34,7 @@ var _animation: AnimationComponent
 var _snowball_spawner: SnowballSpawnerComponent
 var _player_health: HealthComponent
 var _health_ui: HealthUIComponent
-var _overhead_health: OverheadHealthComponent  # 🆕
+var _overhead_health: OverheadHealthComponent
 var _audio: AudioComponent
 var _footsteps: FootstepComponent
 var _throw_socket: Node3D
@@ -51,10 +51,14 @@ var _sent_moving: bool = false
 var _sent_airborne: bool = false
 var _sent_dead: bool = false
 
+# 🆕 Кэш одиночных фраз (читаем из плейлиста один раз)
+var _hit_phrase_tracks: Array[AudioStream] = []
+
 @onready var camera: Camera3D = $Camera3D
 @onready var health_slider: Slider = $CanvasLayer/Health_slider
 @onready var health_label: Label = $CanvasLayer/Health_label
 @onready var start_dialog: AudioStreamPlayer3D = $Audio/Start_dialog
+@onready var hit_phrase: AudioStreamPlayer3D = $Audio/Hit_phrase
 
 signal died
 
@@ -107,7 +111,6 @@ func _ready() -> void:
 	if overhead_bar_enabled:
 		_overhead_health = OverheadHealthComponent.new(self, overhead_bar_height, overhead_bar_through_walls)
 		_overhead_health.set_health(_player_health.get_health(), _player_health.get_max_health())
-		# Свою шкалу по умолчанию скрываем (есть HUD). У ботов и чужих игроков — показываем.
 		_overhead_health.set_visible(overhead_bar_show_own or is_bot or not is_multiplayer_authority())
 
 	add_to_group(&"damageable")
@@ -115,10 +118,13 @@ func _ready() -> void:
 	if GameState.is_multiplayer() and not is_bot:
 		_net_sync = NetworkSyncComponent.new(self)
 
+	# 🆕 Фразы при попадании: кэш треков + 3D-настройки
+	_setup_hit_phrases()
+
 	start_dialog.play()
 
 func _physics_process(delta: float) -> void:
-	# ── 1. Симуляция: только у владельца (для ботов владельцем будет хост/сервер) ──
+	# ── 1. Симуляция: только у владельца ──
 	if is_multiplayer_authority():
 		if _is_dead:
 			if not is_on_floor():
@@ -209,9 +215,6 @@ func _on_snowball_replicated(origin: Vector3, direction: Vector3) -> void:
 func _rpc_spawn_snowball(origin: Vector3, direction: Vector3) -> void:
 	_snowball_spawner.spawn_remote(origin, direction)
 
-# 🆕 Репликация HP: вызывается на ОСТАЛЬНЫХ пирах.
-# Только визуал! HealthComponent НЕ трогаем — иначе задвоились бы hurt/смерть
-# (смерть уже приходит через _rpc_locomotion, канал тот же → порядок гарантирован).
 @rpc("authority", "call_remote", "reliable", 2)
 func _rpc_health(current: float, max_health: float) -> void:
 	if _overhead_health:
@@ -232,8 +235,7 @@ func take_damage(amount: float) -> void:
 	if _is_dead:
 		return
 	_player_health.take_damage(amount)
-	
-# ─── ЛЕЧЕНИЕ (по аналогии с take_damage) ───
+
 @rpc("any_peer", "call_local", "reliable")
 func heal(amount: float) -> void:
 	if not is_multiplayer_authority():
@@ -245,11 +247,11 @@ func heal(amount: float) -> void:
 func _on_health_changed(current: float, max_health: float) -> void:
 	if _last_health >= 0.0 and current < _last_health:
 		_play_sound_net(&"hurt")
+		# Фраза только если персонаж выжил (на смертельном ударе — крик смерти)
+		if current > 0.0:
+			_play_random_hit_phrase()
 	_last_health = current
-	print("Здоровье изменилось: ", current, " / ", max_health)
 
-	# 🆕 Шкала: обновляем у себя и рассылаем остальным.
-	# Сигнал приходит только у владельца (урон применяется только там).
 	if _overhead_health:
 		_overhead_health.set_health(current, max_health)
 	if is_multiplayer_authority() and multiplayer.get_peers().size() > 0:
@@ -264,19 +266,62 @@ func _on_died() -> void:
 	_animation.play_death()
 	_footsteps.stop()
 	_audio.stop_all()
+	hit_phrase.stop()
 	_audio.play(&"death")
 
-	# 🆕 Мёртвым шкала не нужна (сработает на ВСЕХ пирах через флаг dead).
 	if _overhead_health:
 		_overhead_health.set_visible(false)
 
 	$CollisionShape3D.set_deferred("disabled", true)
-	
+
 	if is_multiplayer_authority():
 		died.emit()
-	
+
 	if _movement:
 		_movement.set_on_ice(false)
+
+# ─── ФРАЗЫ ПРИ ПОПАДАНИИ ───
+
+# Читает треки из плейлиста (правильный API Godot 4) и настраивает 3D-звук.
+func _setup_hit_phrases() -> void:
+	_hit_phrase_tracks.clear()
+
+	var playlist := hit_phrase.stream as AudioStreamPlaylist
+	if playlist:
+		# ✅ В Godot 4: stream_count + get_list_stream(index), а НЕ .streams
+		for i in playlist.stream_count:
+			var s := playlist.get_list_stream(i)
+			if s:
+				_hit_phrase_tracks.append(s)
+	elif hit_phrase.stream:
+		# Если в инспекторе один трек, а не плейлист
+		_hit_phrase_tracks.append(hit_phrase.stream)
+
+	# 3D-настройки, чтобы фразу было слышно в пространстве
+	hit_phrase.bus = audio_bus
+	if apply_3d_audio_settings:
+		hit_phrase.unit_size = audio_unit_size
+		hit_phrase.max_distance = audio_max_distance
+		hit_phrase.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+
+# Проигрывает ОДНУ случайную фразу у себя и рассылает индекс остальным.
+func _play_random_hit_phrase() -> void:
+	if _hit_phrase_tracks.is_empty():
+		return
+	var idx: int = randi() % _hit_phrase_tracks.size()
+	_play_phrase_index(idx)
+	if is_multiplayer_authority() and multiplayer.get_peers().size() > 0:
+		_rpc_hit_phrase.rpc(idx)
+
+func _play_phrase_index(idx: int) -> void:
+	if idx < 0 or idx >= _hit_phrase_tracks.size():
+		return
+	hit_phrase.stream = _hit_phrase_tracks[idx]
+	hit_phrase.play()
+
+@rpc("authority", "call_remote", "reliable", 2)
+func _rpc_hit_phrase(idx: int) -> void:
+	_play_phrase_index(idx)
 
 # ─── ВСПОМОГАТЕЛЬНЫЕ ───
 
@@ -310,7 +355,7 @@ func is_dead() -> bool:
 
 func set_on_ice(value: bool) -> void:
 	if not is_multiplayer_authority():
-		return  # физику считает только владелец, на чужих пирах флаг не нужен
+		return
 	if _movement:
 		_movement.set_on_ice(value)
 	if _bot_movement and _bot_movement.has_method("set_on_ice"):

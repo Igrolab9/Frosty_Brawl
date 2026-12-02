@@ -6,9 +6,26 @@
 [ext_resource type="Script" uid="uid://cp37wnfhdwwk2" path="res://Scripts/Option_scenes/Scoreboard.gd" id="3_siiuw"]
 [ext_resource type="AudioStream" uid="uid://bw4tpc0rwddqe" path="res://Sounds/Common_sounds/Walk_on_snow (mp3cut.net).mp3" id="4_sselp"]
 [ext_resource type="AudioStream" uid="uid://d12v615ynll1m" path="res://Sounds/Player_sounds/VernaySmert.mp3" id="6_l3pic"]
+[ext_resource type="AudioStream" uid="uid://cba0epd50psen" path="res://Sounds/Hit_sounds/Female/1.mp3" id="7_kbr83"]
+[ext_resource type="AudioStream" uid="uid://bu6gh3oth7orp" path="res://Sounds/Hit_sounds/Female/2.mp3" id="8_5nrsu"]
+[ext_resource type="AudioStream" uid="uid://b0hvn52ftjctu" path="res://Sounds/Hit_sounds/Female/3.mp3" id="9_3t7hh"]
+[ext_resource type="AudioStream" uid="uid://c7bouu3b2jmba" path="res://Sounds/Hit_sounds/Female/4.mp3" id="10_dkqse"]
+[ext_resource type="AudioStream" uid="uid://3nqufgij65wc" path="res://Sounds/Hit_sounds/Female/5.mp3" id="11_y07j4"]
+[ext_resource type="AudioStream" uid="uid://bv3krjid3jkho" path="res://Sounds/Hit_sounds/Female/6.mp3" id="12_w484i"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ycesq"]
 height = 2.3587646
+
+[sub_resource type="AudioStreamPlaylist" id="AudioStreamPlaylist_450jq"]
+shuffle = true
+loop = false
+stream_count = 6
+stream_0 = ExtResource("7_kbr83")
+stream_1 = ExtResource("8_5nrsu")
+stream_2 = ExtResource("9_3t7hh")
+stream_3 = ExtResource("10_dkqse")
+stream_4 = ExtResource("11_y07j4")
+stream_5 = ExtResource("12_w484i")
 
 [node name="Mage_player" type="CharacterBody3D" unique_id=1540482417]
 transform = Transform3D(2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0)
@@ -57,3 +74,7 @@ volume_db = -20.0
 [node name="Start_dialog" type="AudioStreamPlayer3D" parent="Audio" unique_id=107713534]
 stream = ExtResource("6_l3pic")
 volume_db = 80.0
+
+[node name="Hit_phrase" type="AudioStreamPlayer3D" parent="Audio" unique_id=299850011]
+stream = SubResource("AudioStreamPlaylist_450jq")
+volume_db = 30.0
