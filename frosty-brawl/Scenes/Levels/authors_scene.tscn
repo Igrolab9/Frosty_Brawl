@@ -1,0 +1,62 @@
+[gd_scene format=3 uid="uid://dj1eg0pgru0pa"]
+
+[ext_resource type="Script" uid="uid://ejdcs2x7hlbh" path="res://Scripts/Option_scenes/authors_scene.gd" id="1_dop47"]
+[ext_resource type="Texture2D" uid="uid://dvqbnqk2gkx2a" path="res://Pictures/7a92a1bc80214e2aab9661cd5f82ce7e.png" id="2_5ujkq"]
+[ext_resource type="AudioStream" uid="uid://bvc0jociibsys" path="res://Sounds/Music/Snowball Showdown (Electro-Swing Edition).mp3" id="3_cbogn"]
+[ext_resource type="Texture2D" uid="uid://cqd0vaf87tjmc" path="res://Pictures/Studio_log.png" id="4_5ujkq"]
+
+[node name="Authors_scene" type="CanvasLayer" unique_id=424840690]
+script = ExtResource("1_dop47")
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=401958600]
+position = Vector2(576, 324)
+scale = Vector2(0.45, 0.45)
+texture = ExtResource("2_5ujkq")
+
+[node name="Back_button" type="Button" parent="." unique_id=1012946285]
+offset_left = 505.0
+offset_top = 548.0
+offset_right = 662.0
+offset_bottom = 596.0
+theme_override_font_sizes/font_size = 24
+text = "Назад"
+
+[node name="AudioStreamPlayer" type="AudioStreamPlayer" parent="." unique_id=979519142]
+stream = ExtResource("3_cbogn")
+volume_db = -20.0
+autoplay = true
+parameters/looping = true
+
+[node name="ColorRect" type="ColorRect" parent="." unique_id=1278088150]
+custom_minimum_size = Vector2(500, 60)
+offset_left = 257.0
+offset_top = 27.0
+offset_right = 757.0
+offset_bottom = 177.0
+scale = Vector2(1.3001829, 1.9078263)
+color = Color(0.39215687, 0.39215687, 0.39215687, 0.5882353)
+
+[node name="Label" type="Label" parent="." unique_id=611639155]
+offset_left = 332.99997
+offset_top = 27.0
+offset_right = 564.0
+offset_bottom = 189.0
+scale = Vector2(2.1400888, 1.9810425)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.9843137)
+theme_override_font_sizes/font_size = 7
+text = "FROSTY BRAWL
+катка, которую собрали:
+Diamond — руководитель и главный босс проекта.
+Придумал движ, собрал тим и довёл до релиза.
+Spoon, Vardjo Feodal, Sanscript — ученики-разработчики.
+Кодили, фиксили баги и устраивали снежный замес.
+Модельки игроков — KayKit.
+Окружение — KenneyKit.
+Респект каждому, кто залетал в проект.
+GG WP, увидимся на арене!"
+horizontal_alignment = 1
+
+[node name="Sprite2D2" type="Sprite2D" parent="." unique_id=357862416]
+position = Vector2(1077, 579.99994)
+scale = Vector2(0.1, 0.1)
+texture = ExtResource("4_5ujkq")

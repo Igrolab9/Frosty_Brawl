@@ -1,0 +1,41 @@
+[gd_scene format=3 uid="uid://d0vrx8fudsqt3"]
+
+[ext_resource type="Texture2D" uid="uid://dvqbnqk2gkx2a" path="res://Pictures/7a92a1bc80214e2aab9661cd5f82ce7e.png" id="1_qqk0j"]
+[ext_resource type="Script" uid="uid://s0upusq7ym8v" path="res://Scripts/Option_scenes/main_menu.gd" id="1_t475i"]
+[ext_resource type="AudioStream" uid="uid://bvc0jociibsys" path="res://Sounds/Music/Snowball Showdown (Electro-Swing Edition).mp3" id="2_vytfc"]
+[ext_resource type="Texture2D" uid="uid://cqd0vaf87tjmc" path="res://Pictures/Studio_log.png" id="4_xg7my"]
+
+[node name="Main_menu" type="CanvasLayer" unique_id=424840690]
+script = ExtResource("1_t475i")
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=401958600]
+position = Vector2(576, 324)
+scale = Vector2(0.45, 0.45)
+texture = ExtResource("1_qqk0j")
+
+[node name="Start_game_button" type="Button" parent="." unique_id=1012946285]
+offset_left = 505.0
+offset_top = 369.0
+offset_right = 662.0
+offset_bottom = 417.0
+theme_override_font_sizes/font_size = 24
+text = "Начать игру"
+
+[node name="Authors_button" type="Button" parent="." unique_id=1097857509]
+offset_left = 505.0
+offset_top = 439.0
+offset_right = 662.0
+offset_bottom = 487.0
+theme_override_font_sizes/font_size = 24
+text = "Авторы"
+
+[node name="AudioStreamPlayer" type="AudioStreamPlayer" parent="." unique_id=979519142]
+stream = ExtResource("2_vytfc")
+volume_db = -20.0
+autoplay = true
+parameters/looping = true
+
+[node name="Sprite2D2" type="Sprite2D" parent="." unique_id=1332605285]
+position = Vector2(1077, 67)
+scale = Vector2(0.1, 0.1)
+texture = ExtResource("4_xg7my")
