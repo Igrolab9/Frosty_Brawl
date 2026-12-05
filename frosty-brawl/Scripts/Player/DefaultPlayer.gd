@@ -6,7 +6,7 @@ extends CharacterBody3D
 @export var player_health: float = 10.0
 @export var throw_socket_path: NodePath
 
-# 🆕 Флаг роли: true = бот, false = человек (управляется через CharacterSpawner)
+# Флаг роли: true = бот, false = человек (управляется через CharacterSpawner)
 @export var is_bot: bool = false
 
 @export_group("Audio")
@@ -21,7 +21,6 @@ extends CharacterBody3D
 @export var step_interval: float = 0.35
 @export_range(0.0, 0.3) var step_pitch_jitter: float = 0.08
 
-# 🆕 Шкала здоровья над головой (видят все пиры)
 @export_group("Overhead Health")
 @export var overhead_bar_enabled: bool = true
 @export var overhead_bar_height: float = 3.0
@@ -30,6 +29,9 @@ extends CharacterBody3D
 
 var _movement: MovementComponent
 var _bot_movement: BotMovementComponent
+var _bot_combat: BotCombatComponent      # 🆕 выбор цели + бросок
+var _bot_dodge: BotDodgeComponent        # 🆕 уворот от снежков
+var _bot_intent: BotMoveIntent           # 🆕 данные для BotMovementComponent
 var _animation: AnimationComponent
 var _snowball_spawner: SnowballSpawnerComponent
 var _player_health: HealthComponent
@@ -51,7 +53,7 @@ var _sent_moving: bool = false
 var _sent_airborne: bool = false
 var _sent_dead: bool = false
 
-# 🆕 Кэш одиночных фраз (читаем из плейлиста один раз)
+# Кэш одиночных фраз
 var _hit_phrase_tracks: Array[AudioStream] = []
 
 @onready var camera: Camera3D = $Camera3D
@@ -104,10 +106,18 @@ func _ready() -> void:
 	_snowball_spawner = SnowballSpawnerComponent.new(self, camera, _throw_socket)
 	_snowball_spawner.spawn_replicated.connect(_on_snowball_replicated)
 
+	# ─── 🆕 AI БОТА ───
+	# Создаём ПОСЛЕ спавнера: боевому компоненту нужен его кулдаун.
+	if is_bot:
+		_bot_intent = BotMoveIntent.new()
+		_bot_dodge = BotDodgeComponent.new(self)
+		_bot_combat = BotCombatComponent.new(self, Callable(self, &"_bot_can_throw"))
+		_bot_combat.throw_requested.connect(_on_bot_throw_requested)
+
 	_health_ui = HealthUIComponent.new(health_slider, health_label)
 	_health_ui.bind(_player_health)
 
-	# ─── 🆕 Шкала над головой ───
+	# ─── Шкала над головой ───
 	if overhead_bar_enabled:
 		_overhead_health = OverheadHealthComponent.new(self, overhead_bar_height, overhead_bar_through_walls)
 		_overhead_health.set_health(_player_health.get_health(), _player_health.get_max_health())
@@ -118,7 +128,6 @@ func _ready() -> void:
 	if GameState.is_multiplayer() and not is_bot:
 		_net_sync = NetworkSyncComponent.new(self)
 
-	# 🆕 Фразы при попадании: кэш треков + 3D-настройки
 	_setup_hit_phrases()
 
 	start_dialog.play()
@@ -132,7 +141,8 @@ func _physics_process(delta: float) -> void:
 				move_and_slide()
 		else:
 			if is_bot:
-				_bot_movement.update(delta, move_speed, jump_force)
+				_update_bot_ai(delta)                                        # 🆕
+				_bot_movement.update(delta, move_speed, jump_force, _bot_intent)  # 🆕
 			else:
 				_movement.update(delta, move_speed, jump_force)
 				_attack()
@@ -154,6 +164,32 @@ func _physics_process(delta: float) -> void:
 
 func get_audio() -> AudioComponent:
 	return _audio
+
+# ─── 🆕 AI БОТА ───
+
+## Дирижёр: тикает компоненты и перекладывает их решения в BotMoveIntent.
+## Сам ничего не решает — только соединяет (композиция над наследованием).
+func _update_bot_ai(delta: float) -> void:
+	_bot_dodge.update(delta)
+	_bot_combat.update(delta)
+
+	_bot_intent.strafe_dir = _bot_dodge.strafe_dir
+	_bot_intent.strafe_weight = _bot_dodge.weight
+	_bot_intent.jump = _bot_dodge.consume_jump()
+	_bot_intent.has_face = _bot_combat.has_target()
+	_bot_intent.face_dir = _bot_combat.get_face_direction()
+
+## Инжект зависимости: боевой компонент не знает про SnowballSpawnerComponent.
+func _bot_can_throw() -> bool:
+	return _snowball_spawner != null and _snowball_spawner.is_ready()
+
+## Бот попросил бросок — дирижёр делает то же, что _attack() у человека.
+func _on_bot_throw_requested(direction: Vector3) -> void:
+	if _is_dead:
+		return
+	_play_throw_net()
+	_snowball_spawner.spawn_directed(direction)
+	_play_sound_net(&"throw")
 
 # ─── СЕТЬ ───
 
@@ -247,6 +283,9 @@ func heal(amount: float) -> void:
 func _on_health_changed(current: float, max_health: float) -> void:
 	if _last_health >= 0.0 and current < _last_health:
 		_play_sound_net(&"hurt")
+		# 🆕 Бот реагирует на попадание уворотом
+		if is_bot and _bot_dodge != null:
+			_bot_dodge.notify_hit()
 		# Фраза только если персонаж выжил (на смертельном ударе — крик смерти)
 		if current > 0.0:
 			_play_random_hit_phrase()
@@ -282,29 +321,24 @@ func _on_died() -> void:
 
 # ─── ФРАЗЫ ПРИ ПОПАДАНИИ ───
 
-# Читает треки из плейлиста (правильный API Godot 4) и настраивает 3D-звук.
 func _setup_hit_phrases() -> void:
 	_hit_phrase_tracks.clear()
 
 	var playlist := hit_phrase.stream as AudioStreamPlaylist
 	if playlist:
-		# ✅ В Godot 4: stream_count + get_list_stream(index), а НЕ .streams
 		for i in playlist.stream_count:
 			var s := playlist.get_list_stream(i)
 			if s:
 				_hit_phrase_tracks.append(s)
 	elif hit_phrase.stream:
-		# Если в инспекторе один трек, а не плейлист
 		_hit_phrase_tracks.append(hit_phrase.stream)
 
-	# 3D-настройки, чтобы фразу было слышно в пространстве
 	hit_phrase.bus = audio_bus
 	if apply_3d_audio_settings:
 		hit_phrase.unit_size = audio_unit_size
 		hit_phrase.max_distance = audio_max_distance
 		hit_phrase.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 
-# Проигрывает ОДНУ случайную фразу у себя и рассылает индекс остальным.
 func _play_random_hit_phrase() -> void:
 	if _hit_phrase_tracks.is_empty():
 		return
